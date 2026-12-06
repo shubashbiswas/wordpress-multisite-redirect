@@ -42,9 +42,13 @@
 			var setAttributes = props.setAttributes;
 			var currentStyle = attributes.style || 'cart';
 
-			var previewLabel = currentStyle === 'footer'
-				? '📍 Region: BD ▾'
-				: '📍 BD';
+			var previewMap = {
+				cart: '📍 UK',
+				footer: '📍 Region: UK ▾',
+				buttons: '🌐 Global  |  🇧🇩 BD  |  🇬🇧 UK',
+				dropdown: 'Region: [ 🇬🇧 United Kingdom ▾ ]'
+			};
+			var previewLabel = previewMap[currentStyle] || '📍 UK';
 
 			var controls = el(
 				InspectorControls,
@@ -56,8 +60,10 @@
 						label: __('Display Style', 'geo-regional-router'),
 						value: currentStyle,
 						options: [
-							{ label: __('Compact Header Pill (📍 BD)', 'geo-regional-router'), value: 'cart' },
-							{ label: __('Full Button (📍 Region: BD ▾)', 'geo-regional-router'), value: 'footer' }
+							{ label: __('Compact Header Pill (📍 UK)', 'geo-regional-router'), value: 'cart' },
+							{ label: __('Full Button (📍 Region: UK ▾)', 'geo-regional-router'), value: 'footer' },
+							{ label: __('Inline Market Buttons', 'geo-regional-router'), value: 'buttons' },
+							{ label: __('Select Dropdown', 'geo-regional-router'), value: 'dropdown' }
 						],
 						onChange: function (newVal) {
 							setAttributes({ style: newVal });
@@ -74,11 +80,11 @@
 					style: {
 						display: 'inline-flex',
 						alignItems: 'center',
-						gap: '8px',
-						padding: '8px 14px',
-						borderRadius: '8px',
+						gap: '10px',
+						padding: '9px 15px',
+						borderRadius: '9999px',
 						border: '1.5px solid #2563eb',
-						background: 'rgba(37, 99, 235, 0.05)',
+						background: 'linear-gradient(135deg, rgba(37, 99, 235, 0.06), rgba(79, 70, 229, 0.06))',
 						color: '#0f172a',
 						fontFamily: 'inherit',
 						fontSize: '13px',
@@ -95,11 +101,11 @@
 							fontSize: '10px',
 							fontWeight: '700',
 							textTransform: 'uppercase',
-							padding: '2px 6px',
-							borderRadius: '4px',
+							letterSpacing: '0.04em',
+							padding: '2px 7px',
+							borderRadius: '9999px',
 							background: '#2563eb',
-							color: '#ffffff',
-							marginLeft: '6px'
+							color: '#ffffff'
 						}
 					},
 					__('Live Switcher', 'geo-regional-router')

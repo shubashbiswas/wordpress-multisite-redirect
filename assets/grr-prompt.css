@@ -292,8 +292,16 @@
 .grr-btn-stay:hover {
 	color: var(--grr-text) !important;
 	border-color: rgba(148, 163, 184, 0.8);
-	background: rgba(226, 232, 240, 0.85);
+	background: rgba(148, 163, 184, 0.22);
 	transform: translateY(-1px);
+}
+
+.grr-btn-switch:focus-visible,
+.grr-btn-stay:focus-visible,
+.grr-prompt-close:focus-visible,
+.grr-countdown-cancel:focus-visible {
+	outline: 2px solid var(--grr-primary);
+	outline-offset: 2px;
 }
 
 .grr-btn-stay:active {
@@ -477,5 +485,16 @@
 		flex: 1;
 		justify-content: center;
 		text-align: center;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.grr-prompt-wrapper,
+	.grr-modal-backdrop,
+	.grr-btn-switch,
+	.grr-btn-stay,
+	.grr-prompt-close {
+		animation: none !important;
+		transition: none !important;
 	}
 }

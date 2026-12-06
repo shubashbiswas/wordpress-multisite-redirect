@@ -1,16 +1,16 @@
 <?php
 /**
  * Plugin Name: Geo Regional Router
- * Plugin URI: https://example.com/plugins/geo-regional-router
- * Description: Production-ready WordPress Multisite country-based URL routing engine for multi-regional WordPress installations.
- * Version: 1.1.4
+ * Plugin URI: https://github.com/shubashbiswas/wordpress-multisite-redirect
+ * Description: Production-ready WordPress Multisite country-based URL routing engine for global WooCommerce stores.
+ * Version: 2.1.0
  * Author: Antigravity
- * Author URI: https://example.com
+ * Author URI: https://github.com/shubashbiswas/wordpress-multisite-redirect
  * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: geo-regional-router
  * Network: true
- * Requires at least: 6.0
+ * Requires at least: 7.0
  * Requires PHP: 8.3
  */
 
@@ -18,14 +18,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
 
-define( 'GRR_VERSION', '1.1.4' );
+define( 'GRR_VERSION', '2.1.0' );
 define( 'GRR_PLUGIN_FILE', __FILE__ );
 define( 'GRR_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'GRR_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'GRR_MIN_PHP_VERSION', '8.3' );
+define( 'GRR_MIN_WP_VERSION', '7.0' );
 
 /**
- * Autoloader for GRR classes.
+ * PSR-like autoloader for GRR classes and interfaces.
  */
 spl_autoload_register( function ( string $class_name ): void {
 	$prefix   = 'GRR\\';
@@ -37,15 +38,27 @@ spl_autoload_register( function ( string $class_name ): void {
 	}
 
 	$relative_class = substr( $class_name, $len );
-	$file           = $base_dir . 'class-' . strtolower( str_replace( '_', '-', $relative_class ) ) . '.php';
+	$parts          = explode( '\\', $relative_class );
+	$leaf           = array_pop( $parts );
 
-	if ( file_exists( $file ) ) {
-		require_once $file;
+	$sub_dir = '';
+	if ( ! empty( $parts ) ) {
+		$sub_dir = strtolower( implode( '/', $parts ) ) . '/';
+	}
+
+	$slug      = strtolower( str_replace( '_', '-', $leaf ) );
+	$class_map = $base_dir . $sub_dir . 'class-' . $slug . '.php';
+	$iface_map = $base_dir . $sub_dir . 'interface-' . $slug . '.php';
+
+	if ( file_exists( $class_map ) ) {
+		require_once $class_map;
+	} elseif ( file_exists( $iface_map ) ) {
+		require_once $iface_map;
 	}
 } );
 
 /**
- * Activation check and hook.
+ * Activation check, defaults/migration, and cron scheduling.
  */
 register_activation_hook( __FILE__, function (): void {
 	if ( ! is_multisite() ) {
@@ -70,49 +83,41 @@ register_activation_hook( __FILE__, function (): void {
 		);
 	}
 
-	// Set default settings if not already defined
-	if ( false === get_site_option( 'grr_options' ) ) {
-		$default_options = array(
-			'enabled'                      => 0,
-			'routing_mode'                 => 'prompt',
-			'redirect_status'              => 302,
-			'prompt_style'                 => 'card',
-			'prompt_delay'                 => 1.5,
-			'prompt_auto_hide'             => 7,
-			'auto_redirect_countdown'      => 0,
-			'enable_frontend_switcher'     => 1,
-			'site_global'                  => get_main_site_id(),
-			'site_bd'                      => 0,
-			'site_in'                      => 0,
-			'skip_logged_in_admins'        => 1,
-			'skip_logged_in_users'         => 0,
-			'skip_bots'                    => 1,
-			'skip_rest'                    => 1,
-			'skip_ajax'                    => 1,
-			'skip_cron'                    => 1,
-			'skip_admin_urls'              => 1,
-			'skip_xmlrpc'                  => 1,
-			'skip_feeds'                   => 0,
-			'skip_sitemaps'                => 1,
-			'skip_previews'                => 1,
-			'cookie_persistence'           => '7d',
-			'country_source_cf'            => 1,
-			'country_source_header'        => 0,
-			'country_custom_header_name'   => 'HTTP_X_GEOIP_COUNTRY',
-			'trusted_proxies'              => '',
-			'maxmind_db_path'              => '',
-			'debug_mode'                   => 0,
-			'delete_data_on_uninstall'     => 0,
+	$current_wp_version = function_exists( 'wp_get_wp_version' ) ? wp_get_wp_version() : ( $GLOBALS['wp_version'] ?? '0.0' );
+	if ( version_compare( $current_wp_version, GRR_MIN_WP_VERSION, '<' ) ) {
+		deactivate_plugins( plugin_basename( __FILE__ ) );
+		wp_die(
+			sprintf(
+				/* translators: %s: Minimum WordPress version requirement */
+				esc_html__( 'Geo Regional Router requires WordPress version %s or higher.', 'geo-regional-router' ),
+				GRR_MIN_WP_VERSION
+			),
+			esc_html__( 'Plugin Activation Error', 'geo-regional-router' ),
+			array( 'back_link' => true )
 		);
-		update_site_option( 'grr_options', $default_options );
 	}
+
+	$registry = new \GRR\Market_Registry();
+	$registry->persist_migration_if_needed();
+
+	if ( ! wp_next_scheduled( 'grr_weekly_maxmind_update' ) ) {
+		wp_schedule_event( time() + HOUR_IN_SECONDS, 'weekly', 'grr_weekly_maxmind_update' );
+	}
+} );
+
+/**
+ * Clean up scheduled cron tasks on deactivation.
+ */
+register_deactivation_hook( __FILE__, function (): void {
+	wp_clear_scheduled_hook( 'grr_weekly_maxmind_update' );
 } );
 
 /**
  * Bootstrap the plugin once all plugins are loaded.
  */
 add_action( 'plugins_loaded', function (): void {
-	if ( is_multisite() && version_compare( PHP_VERSION, GRR_MIN_PHP_VERSION, '>=' ) ) {
+	$current_wp_version = function_exists( 'wp_get_wp_version' ) ? wp_get_wp_version() : ( $GLOBALS['wp_version'] ?? '0.0' );
+	if ( is_multisite() && version_compare( PHP_VERSION, GRR_MIN_PHP_VERSION, '>=' ) && version_compare( $current_wp_version, GRR_MIN_WP_VERSION, '>=' ) ) {
 		\GRR\Plugin::get_instance();
 	}
 } );
@@ -121,9 +126,9 @@ if ( ! function_exists( 'grr_region_switcher' ) ) {
 	/**
 	 * Template helper function to render the Region Switcher element.
 	 *
-	 * @param string $style 'cart', 'header', or 'footer'.
+	 * @param string $style 'cart', 'header', 'footer', 'buttons', or 'dropdown'.
 	 */
 	function grr_region_switcher( string $style = 'cart' ): void {
-		echo do_shortcode( '[geo_regional_switcher style="' . esc_attr( $style ) . '"]' );
+		echo do_shortcode( '[geo_regional_switcher style="' . esc_attr( $style ) . '"]' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 	}
 }

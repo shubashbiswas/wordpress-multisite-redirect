@@ -1,0 +1,15 @@
+{
+  "name": "shubashbiswas/wordpress-multisite-redirect",
+  "description": "Geo Regional Router WordPress Multisite plugin for global e-commerce.",
+  "type": "wordpress-plugin",
+  "license": "GPL-2.0-or-later",
+  "require": {
+    "php": ">=8.3"
+  },
+  "require-dev": {
+    "phpunit/phpunit": "^11.0"
+  },
+  "scripts": {
+    "test": "phpunit"
+  }
+}

@@ -10,7 +10,7 @@
 * **Plugin Name:** Geo Regional Router
 * **Current Version:** `1.0.6`
 * **Type:** WordPress Multisite Network-Activated Plugin
-* **Minimum Requirements:** WordPress 6.0+, PHP 8.3+
+* **Minimum Requirements:** WordPress 7.0+, PHP 8.3+
 * **Primary Target Environment:** WordPress Multisite (subdirectory format, e.g., `/` for Global, `/bd/` for Bangladesh, `/in/` for India) running on **LiteSpeed Web Server**, Hostinger Shared Hosting, Cloudflare, or Nginx.
 * **Core Philosophy:** High-performance, 100% Full Page Cache (LSCache) compatible, SEO compliant (Googlebot-friendly), zero-dependency, and production-ready.
 
