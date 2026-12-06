@@ -3,7 +3,7 @@
  * Plugin Name: Geo Regional Router
  * Plugin URI: https://github.com/shubashbiswas/wordpress-multisite-redirect
  * Description: Production-ready WordPress Multisite country-based URL routing engine for global WooCommerce stores.
- * Version: 2.1.1
+ * Version: 2.1.2
  * Author: Antigravity
  * Author URI: https://github.com/shubashbiswas/wordpress-multisite-redirect
  * License: GPL-2.0-or-later
@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
 
-define( 'GRR_VERSION', '2.1.1' );
+define( 'GRR_VERSION', '2.1.2' );
 define( 'GRR_PLUGIN_FILE', __FILE__ );
 define( 'GRR_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'GRR_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

@@ -67,7 +67,7 @@ class Settings {
 		$is_enabled     = ! empty( $options['enabled'] );
 		$routing_mode   = (string) ( $options['routing_mode'] ?? 'immediate' );
 		$primary_prov   = (string) ( $options['primary_provider'] ?? 'hostinger' );
-		$plugin_ver     = defined( 'GRR_VERSION' ) ? GRR_VERSION : '2.1.1';
+		$plugin_ver     = defined( 'GRR_VERSION' ) ? GRR_VERSION : '2.1.2';
 
 		if ( isset( $_GET['updated'] ) && '1' === $_GET['updated'] ) {
 			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Network settings saved successfully.', 'geo-regional-router' ) . '</p></div>';
@@ -993,7 +993,7 @@ class Settings {
 
 		$payload = array(
 			'plugin'      => 'geo-regional-router',
-			'version'     => defined( 'GRR_VERSION' ) ? GRR_VERSION : '2.1.1',
+			'version'     => defined( 'GRR_VERSION' ) ? GRR_VERSION : '2.1.2',
 			'exported_at' => gmdate( 'c' ),
 			'options'     => $options,
 		);

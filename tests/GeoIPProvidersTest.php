@@ -185,8 +185,17 @@ class GeoIPProvidersTest extends TestCase {
 				return array(
 					'response' => array( 'code' => 302 ),
 					'headers'  => array(
-						'location' => 'https://mm-prod-geoip-databases.r2.cloudflarestorage.com/signed.tar.gz?X-Amz-Signature=abc',
+						// Simulate R2 SigV4 method-bound presigned URL (HEAD vs GET).
+						'location' => 'https://mm-prod-geoip-databases.r2.cloudflarestorage.com/signed.tar.gz?method=' . $method . '&X-Amz-Signature=abc',
 					),
+				);
+			}
+
+			// Enforce R2 SigV4 method match (rejects HEAD-signed URL when requested with GET -> HTTP 400).
+			if ( false !== strpos( $url, 'method=' ) && false === strpos( $url, 'method=' . $method ) ) {
+				return array(
+					'response' => array( 'code' => 400 ),
+					'headers'  => array(),
 				);
 			}
 

@@ -29,7 +29,7 @@ if ( ! defined( 'GRR_PLUGIN_URL' ) ) {
 	define( 'GRR_PLUGIN_URL', 'https://www.example.com/wp-content/plugins/wordpress-multisite-redirect/' );
 }
 if ( ! defined( 'GRR_VERSION' ) ) {
-	define( 'GRR_VERSION', '2.1.1' );
+	define( 'GRR_VERSION', '2.1.2' );
 }
 
 /**
