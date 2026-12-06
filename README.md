@@ -1,4 +1,4 @@
-# Geo Regional Router for WordPress Multisite (v2.1.0)
+# Geo Regional Router for WordPress Multisite (v2.1.1)
 
 [![PHP Version](https://img.shields.io/badge/PHP-8.3%2B-blue.svg)](https://php.net)
 [![WordPress Version](https://img.shields.io/badge/WordPress-7.0%2B-blue.svg)](https://wordpress.org)
@@ -268,7 +268,7 @@ If you want server-level redirects on Hostinger LiteSpeed/Apache **before PHP bo
 ## 13. Migration Instructions from v1.x
 
 1. Back up your Multisite database before upgrading.
-2. Replace the plugin files with v2.1.0.
+2. Replace the plugin files with v2.1.1.
 3. Upon activation or first load, `Market_Registry` automatically migrates v1.x `grr_options`:
    - `site_global` is preserved.
    - `site_bd` maps to the `bd` market.

@@ -29,7 +29,7 @@ if ( ! defined( 'GRR_PLUGIN_URL' ) ) {
 	define( 'GRR_PLUGIN_URL', 'https://www.example.com/wp-content/plugins/wordpress-multisite-redirect/' );
 }
 if ( ! defined( 'GRR_VERSION' ) ) {
-	define( 'GRR_VERSION', '2.1.0' );
+	define( 'GRR_VERSION', '2.1.1' );
 }
 
 /**
@@ -271,6 +271,30 @@ function checked( $checked, $current = true, bool $display = true ): string {
 	$res = ( (string) $checked === (string) $current ) ? ' checked="checked"' : '';
 	if ( $display ) { echo $res; }
 	return $res;
+}
+class WP_Error {
+	private string $message;
+	public function __construct( string $code = '', string $message = '' ) { $this->message = $message; }
+	public function get_error_message(): string { return $this->message; }
+}
+function is_wp_error( $thing ): bool { return $thing instanceof WP_Error; }
+function wp_remote_retrieve_response_code( $response ): int {
+	return is_array( $response ) ? (int) ( $response['response']['code'] ?? 0 ) : 0;
+}
+function wp_remote_retrieve_header( $response, string $header ): string {
+	if ( ! is_array( $response ) || empty( $response['headers'] ) || ! is_array( $response['headers'] ) ) {
+		return '';
+	}
+	$lower = strtolower( $header );
+	foreach ( $response['headers'] as $k => $v ) {
+		if ( strtolower( (string) $k ) === $lower ) {
+			return (string) $v;
+		}
+	}
+	return '';
+}
+class WP_Widget {
+	public function __construct( $id_base = '', $name = '', $widget_options = array() ) {}
 }
 }
 

@@ -148,6 +148,7 @@ class Market_Registry {
 			'country_custom_header_name' => 'HTTP_X_GEOIP_COUNTRY',
 			'trusted_proxies'            => '',
 			'maxmind_db_path'            => '',
+			'maxmind_account_id'         => '',
 			'maxmind_license_key'        => '',
 			'skip_logged_in_admins'      => 1,
 			'skip_logged_in_users'       => 0,

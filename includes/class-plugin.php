@@ -420,53 +420,154 @@ final class Plugin {
 	 * Cron job handler for downloading and extracting latest MaxMind GeoLite2-Country database.
 	 */
 	public function run_maxmind_cron_update(): void {
-		$this->update_maxmind_database();
+		$this->update_maxmind_database( false );
 	}
 
 	/**
-	 * Download and extract the latest MaxMind GeoLite2-Country.mmdb database safely.
+	 * Download and extract the latest MaxMind GeoLite2-Country.mmdb database using
+	 * MaxMind Direct Download Permalinks, HTTP Basic Auth (Account ID + License Key),
+	 * Cloudflare R2 redirect handling (without leaking credentials), and Last-Modified checks.
 	 *
-	 * @return array{success: bool, message: string, path?: string}
+	 * @param bool        $force          Whether to bypass Last-Modified short-circuiting.
+	 * @param callable|null $http_handler Optional injectable HTTP handler for unit tests: fn(string $method, string $url, array $args): array|\WP_Error.
+	 * @return array{success: bool, message: string, path?: string, skipped?: bool}
 	 */
-	public function update_maxmind_database(): array {
+	public function update_maxmind_database( bool $force = true, ?callable $http_handler = null ): array {
 		$options     = $this->registry->get_options();
+		$account_id  = trim( (string) ( $options['maxmind_account_id'] ?? '' ) );
 		$license_key = trim( (string) ( $options['maxmind_license_key'] ?? '' ) );
 
-		if ( '' === $license_key ) {
+		if ( '' === $account_id || '' === $license_key ) {
 			return array(
 				'success' => false,
-				'message' => __( 'MaxMind license key is not configured.', 'geo-regional-router' ),
+				'message' => __( 'Both MaxMind Account ID and License Key are required for Direct Download updates.', 'geo-regional-router' ),
 			);
 		}
 
-		if ( ! function_exists( 'download_url' ) && defined( 'ABSPATH' ) ) {
-			$file_inc = rtrim( ABSPATH, '/\\' ) . '/wp-admin/includes/file.php';
-			if ( file_exists( $file_inc ) ) {
-				require_once $file_inc;
+		$request_fn = $http_handler ?? static function ( string $method, string $url, array $args ) {
+			if ( 'HEAD' === $method ) {
+				return function_exists( 'wp_remote_head' ) ? wp_remote_head( $url, $args ) : new \WP_Error( 'missing_fn', 'wp_remote_head unavailable' );
 			}
-		}
-
-		if ( ! function_exists( 'download_url' ) ) {
-			$msg = __( 'WordPress download_url() helper is unavailable.', 'geo-regional-router' );
-			$this->logger->log( 'MaxMind update failed: ' . $msg );
-			return array( 'success' => false, 'message' => $msg );
-		}
-
-		$download_url = sprintf(
-			'https://download.maxmind.com/app/geoip_download?edition_id=GeoLite2-Country&license_key=%s&suffix=tar.gz',
-			rawurlencode( $license_key )
-		);
-
-		$tmp_file = download_url( $download_url, 60 );
-		if ( is_wp_error( $tmp_file ) ) {
-			$msg = $tmp_file->get_error_message();
-			$this->logger->log( 'MaxMind update failed: ' . $msg );
-			return array( 'success' => false, 'message' => $msg );
-		}
+			return function_exists( 'wp_remote_get' ) ? wp_remote_get( $url, $args ) : new \WP_Error( 'missing_fn', 'wp_remote_get unavailable' );
+		};
 
 		$target_path = trim( (string) ( $options['maxmind_db_path'] ?? '' ) );
 		if ( '' === $target_path ) {
 			$target_path = MaxMind_Provider::get_network_database_path();
+		}
+
+		$permalink = 'https://download.maxmind.com/geoip/databases/GeoLite2-Country/download?suffix=tar.gz';
+		$auth_hdr  = 'Basic ' . base64_encode( $account_id . ':' . $license_key ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+
+		// Step 1: Authenticated HEAD request to MaxMind permalink (do not auto-forward Basic Auth to R2 redirect target).
+		$head_res = $request_fn(
+			'HEAD',
+			$permalink,
+			array(
+				'timeout'     => 30,
+				'redirection' => 0,
+				'headers'     => array(
+					'Authorization' => $auth_hdr,
+				),
+			)
+		);
+
+		if ( is_wp_error( $head_res ) ) {
+			$msg = $head_res->get_error_message();
+			$this->logger->log( 'MaxMind HEAD check failed: ' . $msg );
+			return array( 'success' => false, 'message' => $msg );
+		}
+
+		$head_code = (int) wp_remote_retrieve_response_code( $head_res );
+		if ( in_array( $head_code, array( 401, 403 ), true ) ) {
+			$msg = __( 'MaxMind authentication failed. Verify your Account ID and License Key.', 'geo-regional-router' );
+			$this->logger->log( 'MaxMind update failed: HTTP ' . $head_code );
+			return array( 'success' => false, 'message' => $msg );
+		}
+
+		$download_target  = $permalink;
+		$send_auth_on_get = true;
+		$last_modified    = (string) wp_remote_retrieve_header( $head_res, 'last-modified' );
+
+		if ( in_array( $head_code, array( 301, 302, 303, 307, 308 ), true ) ) {
+			$location = trim( (string) wp_remote_retrieve_header( $head_res, 'location' ) );
+			$parsed   = '' !== $location ? wp_parse_url( $location ) : false;
+			if ( ! is_array( $parsed ) || 'https' !== strtolower( (string) ( $parsed['scheme'] ?? '' ) ) || empty( $parsed['host'] ) ) {
+				$msg = __( 'MaxMind returned an invalid redirect location.', 'geo-regional-router' );
+				$this->logger->log( 'MaxMind update failed: Invalid redirect URL.' );
+				return array( 'success' => false, 'message' => $msg );
+			}
+
+			$download_target  = $location;
+			$send_auth_on_get = false; // Never forward Basic Auth credentials to presigned R2/S3 storage hosts.
+
+			if ( '' === $last_modified && ! $force && file_exists( $target_path ) ) {
+				$r2_head = $request_fn( 'HEAD', $download_target, array( 'timeout' => 20, 'redirection' => 2 ) );
+				if ( ! is_wp_error( $r2_head ) && 200 === (int) wp_remote_retrieve_response_code( $r2_head ) ) {
+					$last_modified = (string) wp_remote_retrieve_header( $r2_head, 'last-modified' );
+				}
+			}
+		} elseif ( 200 !== $head_code ) {
+			$msg = sprintf(
+				/* translators: %d: HTTP status code */
+				__( 'MaxMind update returned unexpected HTTP status %d.', 'geo-regional-router' ),
+				$head_code
+			);
+			$this->logger->log( 'MaxMind update failed: HTTP ' . $head_code );
+			return array( 'success' => false, 'message' => $msg );
+		}
+
+		$saved_last_modified = function_exists( 'get_site_option' ) ? (string) get_site_option( 'grr_maxmind_last_modified', '' ) : '';
+		if ( ! $force && '' !== $last_modified && $last_modified === $saved_last_modified && file_exists( $target_path ) ) {
+			return array(
+				'success' => true,
+				'skipped' => true,
+				'message' => __( 'MaxMind GeoLite2 database is already up to date.', 'geo-regional-router' ),
+				'path'    => $target_path,
+			);
+		}
+
+		// Step 2: Stream .tar.gz archive to a temporary file ending in .tar.gz (required by PharData).
+		$tmp_base = function_exists( 'wp_tempnam' ) ? wp_tempnam( 'grr-geolite2' ) : tempnam( sys_get_temp_dir(), 'grr_mm_' );
+		if ( ! is_string( $tmp_base ) || '' === $tmp_base ) {
+			return array( 'success' => false, 'message' => __( 'Unable to create temporary file for MaxMind download.', 'geo-regional-router' ) );
+		}
+		$tmp_file = $tmp_base . '.tar.gz';
+		@unlink( $tmp_base );
+
+		$get_args = array(
+			'timeout'     => 60,
+			'redirection' => 3,
+			'stream'      => true,
+			'filename'    => $tmp_file,
+		);
+		if ( $send_auth_on_get ) {
+			$get_args['headers'] = array( 'Authorization' => $auth_hdr );
+		}
+
+		$get_res = $request_fn( 'GET', $download_target, $get_args );
+		if ( is_wp_error( $get_res ) ) {
+			@unlink( $tmp_file );
+			$msg = $get_res->get_error_message();
+			$this->logger->log( 'MaxMind download failed: ' . $msg );
+			return array( 'success' => false, 'message' => $msg );
+		}
+
+		$get_code = (int) wp_remote_retrieve_response_code( $get_res );
+		if ( 200 !== $get_code || ! file_exists( $tmp_file ) || 0 === (int) @filesize( $tmp_file ) ) {
+			@unlink( $tmp_file );
+			$msg = sprintf(
+				/* translators: %d: HTTP status code */
+				__( 'MaxMind archive download failed (HTTP %d).', 'geo-regional-router' ),
+				$get_code
+			);
+			$this->logger->log( 'MaxMind download failed: HTTP ' . $get_code );
+			return array( 'success' => false, 'message' => $msg );
+		}
+
+		$get_last_modified = (string) wp_remote_retrieve_header( $get_res, 'last-modified' );
+		if ( '' !== $get_last_modified ) {
+			$last_modified = $get_last_modified;
 		}
 
 		$target_dir = dirname( $target_path );
@@ -529,6 +630,9 @@ final class Plugin {
 		if ( $extracted ) {
 			if ( function_exists( 'update_site_option' ) ) {
 				update_site_option( 'grr_maxmind_last_updated', time() );
+				if ( '' !== $last_modified ) {
+					update_site_option( 'grr_maxmind_last_modified', $last_modified );
+				}
 			}
 			$this->logger->log( 'MaxMind database update completed successfully.' );
 			return array(

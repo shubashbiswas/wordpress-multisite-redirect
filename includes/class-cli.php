@@ -44,7 +44,7 @@ class CLI {
 		$detector = $this->plugin->get_country_detector();
 		$options  = $registry->get_options();
 
-		\WP_CLI::log( 'Geo Regional Router v' . ( defined( 'GRR_VERSION' ) ? GRR_VERSION : '2.1.0' ) );
+		\WP_CLI::log( 'Geo Regional Router v' . ( defined( 'GRR_VERSION' ) ? GRR_VERSION : '2.1.1' ) );
 		\WP_CLI::log( 'Enabled: ' . ( ! empty( $options['enabled'] ) ? 'YES' : 'NO' ) );
 		\WP_CLI::log( 'Routing Mode: ' . (string) ( $options['routing_mode'] ?? 'immediate' ) );
 		\WP_CLI::log( 'Global Blog ID: ' . $registry->get_global_blog_id() . ' (' . $registry->get_global_url() . ')' );
@@ -139,7 +139,7 @@ class CLI {
 	 * @when after_wp_load
 	 */
 	public function maxmind_update(): void {
-		$res = $this->plugin->update_maxmind_database();
+		$res = $this->plugin->update_maxmind_database( true );
 		if ( ! empty( $res['success'] ) ) {
 			\WP_CLI::success( $res['message'] . ( ! empty( $res['path'] ) ? ' (' . $res['path'] . ')' : '' ) );
 		} else {

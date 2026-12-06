@@ -8,6 +8,7 @@ use GRR\GeoIP\Hostinger_Provider;
 use GRR\GeoIP\MaxMind_Provider;
 use GRR\Logger;
 use GRR\Market_Registry;
+use GRR\Plugin;
 use PHPUnit\Framework\TestCase;
 
 class GeoIPProvidersTest extends TestCase {
@@ -131,5 +132,94 @@ class GeoIPProvidersTest extends TestCase {
 
 		$this->assertSame( array( '198.51.100.0/24' ), Cloudflare_Provider::get_cloudflare_ipv4_ranges() );
 		$this->assertSame( array( '2001:db8::/32' ), Cloudflare_Provider::get_cloudflare_ipv6_ranges() );
+	}
+
+	public function test_maxmind_updater_uses_basic_auth_does_not_leak_auth_to_r2_and_honors_last_modified(): void {
+		$plugin = Plugin::get_instance();
+		$tmpDb  = sys_get_temp_dir() . '/grr_test_mm_' . uniqid() . '.mmdb';
+		@unlink( $tmpDb );
+
+		// 1. Missing Account ID fails with clear message.
+		\GRR_Test_State::$site_options['grr_options'] = array(
+			'maxmind_account_id'  => '',
+			'maxmind_license_key' => 'test_key',
+			'maxmind_db_path'     => $tmpDb,
+		);
+		$plugin->get_registry()->flush_cache();
+		$missing = $plugin->update_maxmind_database( true );
+		$this->assertFalse( $missing['success'] );
+
+		// 2. 401/403 credentials failure handled cleanly.
+		\GRR_Test_State::$site_options['grr_options']['maxmind_account_id'] = '123456';
+		$plugin->get_registry()->flush_cache();
+
+		$unauth = $plugin->update_maxmind_database(
+			true,
+			static fn( string $m, string $u, array $args ) => array(
+				'response' => array( 'code' => 401 ),
+				'headers'  => array(),
+			)
+		);
+		$this->assertFalse( $unauth['success'] );
+
+		// 3. Valid 302 -> R2 presigned URL flow sends Basic Auth ONLY to download.maxmind.com, extracts MMDB, and caches Last-Modified.
+		$tarPath = sys_get_temp_dir() . '/grr_src_' . uniqid() . '.tar';
+		$gzPath  = $tarPath . '.gz';
+		$phar    = new \PharData( $tarPath );
+		$phar->addFromString( 'GeoLite2-Country_20261206/GeoLite2-Country.mmdb', 'FAKE_MMDB_PAYLOAD' );
+		$phar->compress( \Phar::GZ );
+		unset( $phar );
+		@unlink( $tarPath );
+		$gzBytes = file_get_contents( $gzPath );
+		@unlink( $gzPath );
+
+		$recordedRequests = array();
+		$handler          = static function ( string $method, string $url, array $args ) use ( &$recordedRequests, $gzBytes ) {
+			$recordedRequests[] = array(
+				'method' => $method,
+				'url'    => $url,
+				'auth'   => $args['headers']['Authorization'] ?? null,
+			);
+
+			if ( false !== strpos( $url, 'download.maxmind.com' ) ) {
+				return array(
+					'response' => array( 'code' => 302 ),
+					'headers'  => array(
+						'location' => 'https://mm-prod-geoip-databases.r2.cloudflarestorage.com/signed.tar.gz?X-Amz-Signature=abc',
+					),
+				);
+			}
+
+			if ( 'HEAD' === $method ) {
+				return array(
+					'response' => array( 'code' => 200 ),
+					'headers'  => array( 'last-modified' => 'Tue, 01 Dec 2026 12:00:00 GMT' ),
+				);
+			}
+
+			if ( ! empty( $args['stream'] ) && ! empty( $args['filename'] ) ) {
+				file_put_contents( $args['filename'], $gzBytes );
+			}
+			return array(
+				'response' => array( 'code' => 200 ),
+				'headers'  => array( 'last-modified' => 'Tue, 01 Dec 2026 12:00:00 GMT' ),
+			);
+		};
+
+		$ok = $plugin->update_maxmind_database( true, $handler );
+		$this->assertTrue( $ok['success'] );
+		$this->assertFileExists( $tmpDb );
+		$this->assertSame( 'FAKE_MMDB_PAYLOAD', file_get_contents( $tmpDb ) );
+		$this->assertSame( 'Basic ' . base64_encode( '123456:test_key' ), $recordedRequests[0]['auth'] );
+		$this->assertNull( $recordedRequests[1]['auth'], 'Basic Auth must NOT be sent to R2 presigned URL' );
+
+		// 4. Subsequent cron check (force=false) skips download when Last-Modified matches.
+		$recordedRequests = array();
+		$skipped          = $plugin->update_maxmind_database( false, $handler );
+		$this->assertTrue( $skipped['success'] );
+		$this->assertTrue( ! empty( $skipped['skipped'] ) );
+		$this->assertCount( 2, $recordedRequests ); // Only HEAD to maxmind + HEAD to R2, no GET!
+
+		@unlink( $tmpDb );
 	}
 }

@@ -464,7 +464,7 @@ class Diagnostics {
 			wp_send_json_error( array( 'message' => __( 'Permission denied.', 'geo-regional-router' ) ), 403 );
 		}
 
-		$result = Plugin::get_instance()->update_maxmind_database();
+		$result = Plugin::get_instance()->update_maxmind_database( true );
 		if ( ! empty( $result['success'] ) ) {
 			wp_send_json_success( $result );
 		}

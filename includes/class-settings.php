@@ -67,7 +67,7 @@ class Settings {
 		$is_enabled     = ! empty( $options['enabled'] );
 		$routing_mode   = (string) ( $options['routing_mode'] ?? 'immediate' );
 		$primary_prov   = (string) ( $options['primary_provider'] ?? 'hostinger' );
-		$plugin_ver     = defined( 'GRR_VERSION' ) ? GRR_VERSION : '2.1.0';
+		$plugin_ver     = defined( 'GRR_VERSION' ) ? GRR_VERSION : '2.1.1';
 
 		if ( isset( $_GET['updated'] ) && '1' === $_GET['updated'] ) {
 			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'Network settings saved successfully.', 'geo-regional-router' ) . '</p></div>';
@@ -560,7 +560,9 @@ class Settings {
 		$maxmind_provider = $providers['maxmind'] ?? null;
 		$resolved_mm_db   = $maxmind_provider instanceof GeoIP\MaxMind_Provider ? $maxmind_provider->resolve_database_path( $options ) : null;
 		$cf_synced        = get_site_option( 'grr_cloudflare_ips', array() );
+		$has_account_id   = '' !== trim( (string) ( $options['maxmind_account_id'] ?? '' ) );
 		$has_license_key  = '' !== trim( (string) ( $options['maxmind_license_key'] ?? '' ) );
+		$can_auto_update  = $has_account_id && $has_license_key;
 		$h_status  = $provider_status['hostinger'] ?? array( 'available' => false, 'reason' => '' );
 		$cf_status = $provider_status['cloudflare'] ?? array( 'available' => false, 'reason' => '' );
 		$mm_status = $provider_status['maxmind'] ?? array( 'available' => false, 'reason' => '' );
@@ -684,10 +686,21 @@ class Settings {
 					</p>
 				</div>
 				<div class="grr-field-stack">
-					<label class="grr-field-label" for="grr_maxmind_license_key"><?php esc_html_e( 'MaxMind License Key (Weekly Auto-Update)', 'geo-regional-router' ); ?></label>
-					<input id="grr_maxmind_license_key" type="password" name="maxmind_license_key" value="" class="regular-text" autocomplete="new-password" placeholder="<?php echo $has_license_key ? esc_attr__( '•••••••••••• (Saved — enter new key to replace)', 'geo-regional-router' ) : esc_attr__( 'Enter MaxMind license key', 'geo-regional-router' ); ?>" />
+					<div class="grr-field-grid-2">
+						<div class="grr-field-stack">
+							<label class="grr-field-label" for="grr_maxmind_account_id"><?php esc_html_e( 'MaxMind Account ID', 'geo-regional-router' ); ?></label>
+							<input id="grr_maxmind_account_id" type="text" name="maxmind_account_id" value="<?php echo esc_attr( $options['maxmind_account_id'] ?? '' ); ?>" class="regular-text code" placeholder="e.g. 123456" autocomplete="off" />
+						</div>
+						<div class="grr-field-stack" style="margin-top:0;padding-top:0;border-top:none;">
+							<label class="grr-field-label" for="grr_maxmind_license_key"><?php esc_html_e( 'MaxMind License Key', 'geo-regional-router' ); ?></label>
+							<input id="grr_maxmind_license_key" type="password" name="maxmind_license_key" value="" class="regular-text" autocomplete="new-password" placeholder="<?php echo $has_license_key ? esc_attr__( '•••••••••••• (Saved — enter new key to replace)', 'geo-regional-router' ) : esc_attr__( 'Enter MaxMind license key', 'geo-regional-router' ); ?>" />
+						</div>
+					</div>
+					<p class="description">
+						<?php esc_html_e( 'Uses MaxMind Direct Download Permalinks with HTTP Basic Authentication (Account ID + License Key) and Last-Modified checks.', 'geo-regional-router' ); ?>
+					</p>
 					<div class="grr-inline-pair" style="flex-wrap:wrap;margin-top:6px;">
-						<button type="button" id="grr-update-maxmind-btn" class="button button-secondary" <?php disabled( ! $has_license_key ); ?>>
+						<button type="button" id="grr-update-maxmind-btn" class="button button-secondary" <?php disabled( ! $can_auto_update ); ?>>
 							<?php esc_html_e( 'Download / Update MaxMind DB Now', 'geo-regional-router' ); ?>
 						</button>
 						<?php if ( $has_license_key ) : ?>
@@ -912,6 +925,7 @@ class Settings {
 			$existing['country_custom_header_name'] = $clean_header;
 			$existing['trusted_proxies']            = isset( $_POST['trusted_proxies'] ) ? sanitize_textarea_field( wp_unslash( $_POST['trusted_proxies'] ) ) : '';
 			$existing['maxmind_db_path']            = isset( $_POST['maxmind_db_path'] ) ? sanitize_text_field( wp_unslash( $_POST['maxmind_db_path'] ) ) : '';
+			$existing['maxmind_account_id']         = isset( $_POST['maxmind_account_id'] ) ? preg_replace( '/[^0-9A-Za-z_-]/', '', sanitize_text_field( wp_unslash( $_POST['maxmind_account_id'] ) ) ) : '';
 
 			if ( ! empty( $_POST['clear_maxmind_license_key'] ) ) {
 				$existing['maxmind_license_key'] = '';
@@ -975,11 +989,11 @@ class Settings {
 		check_admin_referer( 'grr_export_settings_nonce' );
 
 		$options = $this->registry->get_options();
-		unset( $options['maxmind_license_key'] );
+		unset( $options['maxmind_license_key'], $options['maxmind_account_id'] );
 
 		$payload = array(
 			'plugin'      => 'geo-regional-router',
-			'version'     => defined( 'GRR_VERSION' ) ? GRR_VERSION : '2.1.0',
+			'version'     => defined( 'GRR_VERSION' ) ? GRR_VERSION : '2.1.1',
 			'exported_at' => gmdate( 'c' ),
 			'options'     => $options,
 		);
@@ -1047,12 +1061,14 @@ class Settings {
 			$imported['markets'] = $validation['markets'];
 		}
 
-		// Preserve existing license key unless never set; never import external license keys blindly.
-		$saved_key = $existing['maxmind_license_key'] ?? '';
-		$allowed   = array_intersect_key( $imported, $defaults );
-		$merged    = array_merge( $existing, $allowed );
+		// Preserve existing credentials unless never set; never overwrite secret keys on import.
+		$saved_key     = $existing['maxmind_license_key'] ?? '';
+		$saved_acct    = $existing['maxmind_account_id'] ?? '';
+		$allowed       = array_intersect_key( $imported, $defaults );
+		$merged        = array_merge( $existing, $allowed );
 
 		$merged['maxmind_license_key'] = $saved_key;
+		$merged['maxmind_account_id']  = $saved_acct;
 		$merged['schema_version']      = 2;
 
 		update_site_option( Market_Registry::OPTION_NAME, $merged );

@@ -20,6 +20,7 @@ if ( ! empty( $options['delete_data_on_uninstall'] ) ) {
 	delete_site_option( 'grr_options' );
 	delete_site_option( 'grr_cloudflare_ips' );
 	delete_site_option( 'grr_maxmind_last_updated' );
+	delete_site_option( 'grr_maxmind_last_modified' );
 }
 
 // Clean up central/legacy debug log files and downloaded MaxMind DB if present.
